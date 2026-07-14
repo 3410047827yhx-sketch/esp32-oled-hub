@@ -11,8 +11,8 @@ HEADER = (ROOT / "ESP32OLEDHub" / "web_ui.h").read_text(encoding="utf-8")
 
 class ProjectTests(unittest.TestCase):
     def test_version_is_visible_and_synchronized(self):
-        self.assertIn('const char* VERSION = "0.3.0"', FIRMWARE)
-        self.assertIn("FW 0.3.0", WEB)
+        self.assertIn('const char* VERSION = "0.4.0"', FIRMWARE)
+        self.assertIn("FW 0.4.0", WEB)
 
     def test_all_builtin_apps_are_exposed(self):
         app_ids = (
@@ -39,6 +39,19 @@ class ProjectTests(unittest.TestCase):
     def test_config_mutation_requires_hub_header(self):
         self.assertIn('server.header("X-OLED-Hub") == "1"', FIRMWARE)
         self.assertIn("'X-OLED-Hub':'1'", WEB)
+
+    def test_wireless_ota_is_ap_only_and_visual(self):
+        self.assertIn("#include <Update.h>", FIRMWARE)
+        self.assertIn('server.on("/api/ota/status", HTTP_GET, sendOtaStatus)', FIRMWARE)
+        self.assertIn('server.on("/api/ota", HTTP_POST, finishOtaUpload, handleOtaUpload)', FIRMWARE)
+        self.assertIn("otaUploadAllowed", FIRMWARE)
+        self.assertIn("requestFromManagementAp() && server.header(\"X-OLED-Hub\") == \"1\"", FIRMWARE)
+        self.assertIn("Update.begin(sketchSpace, U_FLASH)", FIRMWARE)
+        self.assertIn("Update.end(true) && Update.isFinished()", FIRMWARE)
+        self.assertIn("ESP.restart()", FIRMWARE)
+        self.assertIn("无线烧录", WEB)
+        self.assertIn("上传并烧录", WEB)
+        self.assertIn("XMLHttpRequest", WEB)
 
     def test_management_api_is_not_exposed_on_home_wifi(self):
         self.assertIn("requestFromManagementAp", FIRMWARE)

@@ -2,7 +2,7 @@
 
 把 ESP32-S3 N16R8 和 0.96 英寸 SSD1306 OLED 变成一个可由手机配置的多应用桌面终端。
 
-当前版本：`v0.3.0`
+当前版本：`v0.4.0`
 
 ## 功能
 
@@ -53,7 +53,7 @@ Wi-Fi 和 MQTT 密码采用“只写”方式：后台可以设置或清除，�
 
 ## MQTT 与 Home Assistant
 
-手机后台配置 broker 主机、端口、用户名、密码和 base topic。v0.3.0 使用普通 MQTT，适合可信家庭局域网，不应把 broker 端口直接暴露到互联网。
+手机后台配置 broker 主机、端口、用户名、密码和 base topic。v0.4.0 使用普通 MQTT，适合可信家庭局域网，不应把 broker 端口直接暴露到互联网。
 
 设备连接后会发布 Home Assistant MQTT Discovery，并提供以下 retained 状态：
 
@@ -130,6 +130,12 @@ arduino-cli upload `
   --fqbn "esp32:esp32:esp32s3:FlashSize=16M,PartitionScheme=app3M_fat9M_16MB,PSRAM=opi,USBMode=default,CDCOnBoot=default" `
   .\ESP32OLEDHub
 ```
+
+### 无线烧录
+
+第一次仍然需要用 Type-C 执行上面的 `arduino-cli upload`。刷入 v0.4.0 后，手机或电脑连接 `OLED-Hub-XXXX` 热点，打开 `http://192.168.4.1/`，在“无线烧录”面板选择 Arduino 编译输出的 `.bin` 固件并点击“上传并烧录”。
+
+无线烧录入口只接受来自设备热点侧的请求，不在家庭 Wi-Fi 地址上开放。烧录过程中不要断电；网页和 OLED 会同时显示写入状态，完成后设备会自动重启。
 
 修改 `web/index.html` 后必须重新生成内嵌页面：
 

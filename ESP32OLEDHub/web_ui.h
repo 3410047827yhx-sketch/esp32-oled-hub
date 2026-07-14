@@ -50,6 +50,12 @@ const char HUB_WEB_UI[] PROGMEM = R"OLEDHUBHTML(
     .action.secondary{background:transparent;color:var(--ink);box-shadow:3px 3px 0 var(--ink)}
     .action:active{transform:translate(2px,2px);box-shadow:1px 1px 0 var(--ink)}
     .inline-actions{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
+    .ota-card{padding:13px;border:2px solid var(--ink);background:var(--card);box-shadow:3px 3px 0 var(--ink)}
+    .ota-meter{height:18px;margin:10px 0 12px;border:2px solid var(--ink);background:#d5d2c9;overflow:hidden}
+    .ota-meter div{width:0;height:100%;background:var(--acid);transition:width .18s}
+    .ota-note{margin:10px 0 0;color:var(--muted);font:800 10px/1.5 ui-monospace,monospace}
+    .ota-file{margin-top:10px}
+    .ota-file input{padding-bottom:6px;font-size:14px}
     .apps{display:grid;gap:10px}
     .app-card{display:grid;grid-template-columns:38px minmax(0,1fr) auto;gap:10px;align-items:center;padding:11px;border:2px solid var(--ink);background:var(--card);box-shadow:3px 3px 0 var(--ink);transition:transform .16s,opacity .16s}
     .app-card.off{opacity:.46;box-shadow:none}
@@ -75,7 +81,7 @@ const char HUB_WEB_UI[] PROGMEM = R"OLEDHUBHTML(
 </head>
 <body>
   <main class="shell">
-    <header><div><div class="eyebrow">ESP32-S3 / DEVICE CONTROL</div><h1>OLED<br>HUB</h1></div><div class="version">FW 0.3.0</div></header>
+    <header><div><div class="eyebrow">ESP32-S3 / DEVICE CONTROL</div><h1>OLED<br>HUB</h1></div><div class="version">FW 0.4.0</div></header>
     <div class="status-strip"><span class="status-dot" id="connection">DEVICE ONLINE</span><span id="network_summary">AP / 192.168.4.1</span></div>
 
     <section class="preview-block">
@@ -136,6 +142,22 @@ const char HUB_WEB_UI[] PROGMEM = R"OLEDHUBHTML(
       <div class="inline-actions"><button class="action secondary" id="reset_focus" type="button">Reset focus stats</button><button class="action" id="test_notification" type="button">Send test notification</button></div>
     </section>
 
+    <section class="panel" id="ota_panel">
+      <div class="panel-head"><h2>无线烧录</h2><span class="hint">手机 / 电脑 OTA</span></div>
+      <div class="ota-card">
+        <div class="field-grid three">
+          <div class="readout"><span>当前固件</span><strong id="ota_version">0.4.0</strong></div>
+          <div class="readout"><span>芯片</span><strong id="ota_chip">ESP32-S3</strong></div>
+          <div class="readout"><span>可用空间</span><strong id="ota_space">--</strong></div>
+        </div>
+        <div class="ota-meter" aria-label="Firmware upload progress"><div id="ota_bar"></div></div>
+        <div class="readout wide"><span>烧录状态</span><strong id="ota_state">等待选择固件</strong></div>
+        <label class="field wide ota-file"><span>选择 Arduino 编译生成的 .bin 固件</span><input id="firmware_file" type="file" accept=".bin,application/octet-stream"></label>
+        <div class="inline-actions"><button class="action secondary" id="refresh_ota" type="button">刷新状态</button><button class="action" id="upload_fw" type="button">上传并烧录</button></div>
+        <p class="ota-note">首次安装仍然需要 Type-C。之后连接 OLED-Hub 热点并打开 192.168.4.1，就能在这里无线更新；烧录时不要断电。</p>
+      </div>
+    </section>
+
     <section class="panel">
       <div class="panel-head"><h2>Installed apps</h2><span class="hint">Drag or use arrows</span></div>
       <div class="apps" id="apps"></div>
@@ -190,7 +212,12 @@ const char HUB_WEB_UI[] PROGMEM = R"OLEDHUBHTML(
     async function save(){const button=$('#save');button.classList.add('busy');button.disabled=true;button.textContent='Applying...';try{const configResponse=await fetch('/api/config',{method:'POST',headers,body:configBody()});if(!configResponse.ok)throw new Error('App configuration rejected');const settingsResponse=await fetch('/api/settings',{method:'POST',headers,body:settingsBody()});if(!settingsResponse.ok){const error=await settingsResponse.json().catch(()=>({error:'Settings rejected'}));throw new Error(error.error)}applySettings(await settingsResponse.json());$('#wifi_password').value='';$('#mqtt_password').value='';$('#clear_wifi_password').checked=false;$('#clear_mqtt_password').checked=false;showToast('Saved to OLED Hub')}catch(error){showToast(location.hostname==='localhost'?'Preview only — no device':error.message||'Save failed',true)}finally{button.classList.remove('busy');button.disabled=false;button.textContent='Save & apply to OLED'}}
     async function resetFocus(){if(!confirm('Reset all focus statistics?'))return;try{const response=await fetch('/api/focus/reset',{method:'POST',headers,body:new URLSearchParams()});if(!response.ok)throw new Error();settings.focus_today=settings.focus_sessions=settings.focus_minutes=0;applySettings(settings);showToast('Focus statistics reset')}catch{showToast('Reset failed',true)}}
     async function sendTestNotification(){try{const response=await fetch('/api/notification',{method:'POST',headers,body:new URLSearchParams({title:'OLED HUB',message:'Notification center is working'})});if(!response.ok)throw new Error();showToast('Test notification sent')}catch{showToast('Notification failed',true)}}
-    titleEl.addEventListener('input',drawPreview);themeEl.addEventListener('change',drawPreview);$('#save').addEventListener('click',save);$('#reset_focus').addEventListener('click',resetFocus);$('#test_notification').addEventListener('click',sendTestNotification);load();
+    function sizeLabel(bytes){if(!bytes)return'--';if(bytes>1048576)return(bytes/1048576).toFixed(1)+' MB';return Math.round(bytes/1024)+' KB'}
+    function otaText(state){return{idle:'等待选择固件',starting:'准备烧录',writing:'正在写入固件',complete:'烧录完成，正在重启',forbidden:'请连接设备热点后重试'}[state]||state||'未知状态'}
+    function applyOtaStatus(data){$('#ota_version').textContent=data.version||'0.4.0';$('#ota_chip').textContent=data.chip||'ESP32-S3';$('#ota_space').textContent=sizeLabel(data.free_sketch);$('#ota_state').textContent=otaText(data.state);if(data.expected&&data.written)$('#ota_bar').style.width=Math.min(100,Math.round(data.written*100/data.expected))+'%'}
+    async function refreshOta(){try{const response=await fetch('/api/ota/status',{cache:'no-store'});if(!response.ok)throw new Error();applyOtaStatus(await response.json())}catch{$('#ota_state').textContent=location.hostname==='localhost'?'本地预览模式':'无法读取烧录状态'}}
+    function uploadFirmware(){const file=$('#firmware_file').files[0];if(!file){showToast('请先选择 .bin 固件',true);return}if(!file.name.toLowerCase().endsWith('.bin')){showToast('只能上传 .bin 固件',true);return}if(!confirm('确认开始无线烧录？烧录期间不要断电。'))return;const form=new FormData();form.append('firmware',file,file.name);const button=$('#upload_fw');button.disabled=true;button.classList.add('busy');$('#ota_state').textContent='正在上传固件';$('#ota_bar').style.width='0%';const request=new XMLHttpRequest();request.open('POST','/api/ota');request.setRequestHeader('X-OLED-Hub','1');request.upload.onprogress=event=>{if(event.lengthComputable)$('#ota_bar').style.width=Math.min(99,Math.round(event.loaded*100/event.total))+'%'};request.onload=()=>{button.disabled=false;button.classList.remove('busy');let data={};try{data=JSON.parse(request.responseText||'{}')}catch{}applyOtaStatus(data);if(request.status>=200&&request.status<300){$('#ota_bar').style.width='100%';showToast('烧录完成，设备正在重启')}else showToast(otaText(data.state)||'烧录失败',true)};request.onerror=()=>{button.disabled=false;button.classList.remove('busy');$('#ota_state').textContent='上传中断';showToast('上传中断',true)};request.send(form)}
+    titleEl.addEventListener('input',drawPreview);themeEl.addEventListener('change',drawPreview);$('#save').addEventListener('click',save);$('#reset_focus').addEventListener('click',resetFocus);$('#test_notification').addEventListener('click',sendTestNotification);$('#refresh_ota').addEventListener('click',refreshOta);$('#upload_fw').addEventListener('click',uploadFirmware);load();refreshOta();
   </script>
 </body>
 </html>
