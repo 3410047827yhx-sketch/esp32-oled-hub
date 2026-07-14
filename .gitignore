@@ -4,3 +4,4 @@ build/
 *.map
 __pycache__/
 *.pyc
+.tool-cache/

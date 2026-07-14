@@ -7,12 +7,14 @@ ROOT = Path(__file__).resolve().parents[1]
 FIRMWARE = (ROOT / "ESP32OLEDHub" / "ESP32OLEDHub.ino").read_text(encoding="utf-8")
 WEB = (ROOT / "web" / "index.html").read_text(encoding="utf-8")
 HEADER = (ROOT / "ESP32OLEDHub" / "web_ui.h").read_text(encoding="utf-8")
+HELPER = (ROOT / "tools" / "source_ota_server.py").read_text(encoding="utf-8")
+GITIGNORE = (ROOT / ".gitignore").read_text(encoding="utf-8")
 
 
 class ProjectTests(unittest.TestCase):
     def test_version_is_visible_and_synchronized(self):
-        self.assertIn('const char* VERSION = "0.4.0"', FIRMWARE)
-        self.assertIn("FW 0.4.0", WEB)
+        self.assertIn('const char* VERSION = "0.5.0"', FIRMWARE)
+        self.assertIn("固件 0.5.0", WEB)
 
     def test_all_builtin_apps_are_exposed(self):
         app_ids = (
@@ -33,8 +35,20 @@ class ProjectTests(unittest.TestCase):
 
     def test_mobile_editor_is_embedded(self):
         self.assertIn('name="viewport"', WEB)
-        self.assertIn("Save & apply to OLED", WEB)
+        self.assertIn("保存并应用到 OLED", WEB)
         self.assertIn(WEB.strip(), HEADER)
+
+    def test_mobile_editor_is_chinese_first(self):
+        for text in (
+            "OLED 实时预览", "外观设置", "设备标题", "网络", "家庭 Wi-Fi 名称",
+            "工具应用", "今日番茄钟", "已安装应用", "设备在线", "本地预览",
+        ):
+            self.assertIn(text, WEB)
+        for text in (
+            "Hub appearance", "Installed apps", "Save & apply to OLED",
+            "Reset focus stats", "Send test notification", "DEVICE ONLINE",
+        ):
+            self.assertNotIn(text, WEB)
 
     def test_config_mutation_requires_hub_header(self):
         self.assertIn('server.header("X-OLED-Hub") == "1"', FIRMWARE)
@@ -52,6 +66,20 @@ class ProjectTests(unittest.TestCase):
         self.assertIn("无线烧录", WEB)
         self.assertIn("上传并烧录", WEB)
         self.assertIn("XMLHttpRequest", WEB)
+
+    def test_source_flash_helper_builds_and_flashes_without_shell(self):
+        self.assertIn("源码烧录助手", HELPER)
+        self.assertIn("ThreadingHTTPServer", HELPER)
+        self.assertIn("safe_extract_zip", HELPER)
+        self.assertIn("FQBN =", HELPER)
+        self.assertIn("esp32:esp32:esp32s3:FlashSize=16M", HELPER)
+        self.assertIn("/api/build-current", HELPER)
+        self.assertIn("/api/build-zip", HELPER)
+        self.assertIn("/api/flash-bin", HELPER)
+        self.assertIn('"X-OLED-Hub": "1"', HELPER)
+        self.assertIn("subprocess.Popen", HELPER)
+        self.assertNotIn("shell=True", HELPER)
+        self.assertIn(".tool-cache/", GITIGNORE)
 
     def test_management_api_is_not_exposed_on_home_wifi(self):
         self.assertIn("requestFromManagementAp", FIRMWARE)
