@@ -6,6 +6,7 @@
 #include <HTTPClient.h>
 #include <WiFiClientSecure.h>
 #include <PubSubClient.h>
+#include <Update.h>
 #include <qrcode.h>
 #include <BLEDevice.h>
 #include <BLEServer.h>
@@ -28,9 +29,10 @@
 #define OLED_SCL 9
 #define BUTTON_PIN 0
 
-const char* VERSION = "0.3.0";
+const char* VERSION = "0.4.0";
 const uint16_t LONG_PRESS_MS = 700;
 const uint16_t DEBOUNCE_MS = 25;
+const uint16_t OTA_REBOOT_DELAY_MS = 1500;
 const uint8_t APP_COUNT = 15;
 const uint8_t MAX_QR_TEXT = 32;
 const uint16_t MAX_MONITOR_URL = 160;
@@ -78,6 +80,13 @@ String deviceId;
 int selectedIndex = 0;
 int runningIndex = -1;
 bool menuDirty = true;
+
+bool otaUploadActive = false;
+bool otaUploadOk = false;
+String otaStatus = "idle";
+uint32_t otaWrittenBytes = 0;
+uint32_t otaExpectedBytes = 0;
+uint32_t otaRebootAt = 0;
 
 String staSsid;
 String staPassword;
@@ -1538,6 +1547,111 @@ bool mutationAllowed() {
   return false;
 }
 
+void drawOtaStatus(const String& title, const String& detail) {
+  display.clearDisplay();
+  display.setTextColor(SSD1306_WHITE);
+  drawCentered(title, 7, title.length() <= 10 ? 2 : 1);
+  drawCentered(detail, 34, 1);
+  drawCentered("Keep power on", 52, 1);
+  display.display();
+}
+
+String otaJson() {
+  size_t freeSketch = ESP.getFreeSketchSpace();
+  String json = "{\"version\":\"" + String(VERSION)
+    + "\",\"state\":\"" + jsonEscape(otaStatus)
+    + "\",\"active\":" + String(otaUploadActive ? "true" : "false")
+    + ",\"ok\":" + String(otaUploadOk ? "true" : "false")
+    + ",\"written\":" + String(otaWrittenBytes)
+    + ",\"expected\":" + String(otaExpectedBytes)
+    + ",\"free_sketch\":" + String((uint32_t)freeSketch)
+    + ",\"sketch_size\":" + String((uint32_t)ESP.getSketchSize())
+    + ",\"chip\":\"" + jsonEscape(String(ESP.getChipModel())) + "\"}";
+  return json;
+}
+
+void sendOtaStatus() {
+  if (!allowManagementRead()) return;
+  server.sendHeader("Cache-Control", "no-store");
+  server.send(200, "application/json; charset=utf-8", otaJson());
+}
+
+bool otaUploadAllowed() {
+  return requestFromManagementAp() && server.header("X-OLED-Hub") == "1";
+}
+
+void failOtaUpload(const String& message) {
+  otaUploadActive = false;
+  otaUploadOk = false;
+  otaStatus = message.length() ? message : "upload failed";
+  if (Update.isRunning()) Update.abort();
+  drawOtaStatus("OTA FAILED", otaStatus.substring(0, 18));
+}
+
+void handleOtaUpload() {
+  HTTPUpload& upload = server.upload();
+  if (upload.status == UPLOAD_FILE_START) {
+    otaUploadActive = false;
+    otaUploadOk = false;
+    otaWrittenBytes = 0;
+    otaExpectedBytes = 0;
+    otaRebootAt = 0;
+    otaStatus = "starting";
+    if (!otaUploadAllowed()) {
+      otaStatus = "forbidden";
+      return;
+    }
+    String filename = upload.filename;
+    filename.toLowerCase();
+    if (!filename.endsWith(".bin")) {
+      otaStatus = "firmware must be .bin";
+      return;
+    }
+    size_t sketchSpace = (ESP.getFreeSketchSpace() - 0x1000) & 0xFFFFF000;
+    if (!Update.begin(sketchSpace, U_FLASH)) {
+      failOtaUpload(Update.errorString());
+      return;
+    }
+    otaUploadActive = true;
+    otaStatus = "writing";
+    drawOtaStatus("OTA UPDATE", "Starting upload");
+  } else if (upload.status == UPLOAD_FILE_WRITE) {
+    if (!otaUploadActive) return;
+    if (Update.write(upload.buf, upload.currentSize) != upload.currentSize) {
+      failOtaUpload(Update.errorString());
+      return;
+    }
+    otaWrittenBytes += upload.currentSize;
+    drawOtaStatus("OTA UPDATE", String(otaWrittenBytes / 1024) + " KB written");
+  } else if (upload.status == UPLOAD_FILE_END) {
+    if (!otaUploadActive) return;
+    otaExpectedBytes = otaWrittenBytes;
+    if (Update.end(true) && Update.isFinished()) {
+      otaUploadActive = false;
+      otaUploadOk = true;
+      otaStatus = "complete";
+      otaRebootAt = millis() + OTA_REBOOT_DELAY_MS;
+      drawOtaStatus("OTA DONE", "Rebooting...");
+    } else {
+      failOtaUpload(Update.errorString());
+    }
+  } else if (upload.status == UPLOAD_FILE_ABORTED) {
+    failOtaUpload("upload aborted");
+  }
+}
+
+void finishOtaUpload() {
+  if (!otaUploadAllowed()) {
+    server.send(403, "application/json", "{\"ok\":false,\"error\":\"forbidden\"}");
+    return;
+  }
+  if (otaUploadOk) {
+    server.send(200, "application/json; charset=utf-8", otaJson());
+    return;
+  }
+  server.send(400, "application/json; charset=utf-8", otaJson());
+}
+
 void updateSettings() {
   if (!mutationAllowed()) return;
   const char* required[] = {
@@ -1723,6 +1837,8 @@ void setupWebServer() {
   server.on("/api/notification", HTTP_POST, updateNotification);
   server.on("/api/focus/reset", HTTP_POST, resetFocusStats);
   server.on("/api/time", HTTP_POST, updateTime);
+  server.on("/api/ota/status", HTTP_GET, sendOtaStatus);
+  server.on("/api/ota", HTTP_POST, finishOtaUpload, handleOtaUpload);
   server.on("/generate_204", HTTP_GET, []() { server.sendHeader("Location", "http://192.168.4.1/", true); server.send(302, "text/plain", ""); });
   server.on("/gen_204", HTTP_GET, []() { server.sendHeader("Location", "http://192.168.4.1/", true); server.send(302, "text/plain", ""); });
   server.on("/hotspot-detect.html", HTTP_GET, []() { server.sendHeader("Location", "http://192.168.4.1/", true); server.send(302, "text/plain", ""); });
@@ -1800,6 +1916,7 @@ void setup() {
 void loop() {
   dnsServer.processNextRequest();
   server.handleClient();
+  if (otaRebootAt && (int32_t)(millis() - otaRebootAt) >= 0) ESP.restart();
   readCodexSerial();
   maintainBleNotifications();
   maintainStation();
