@@ -29,7 +29,7 @@
 #define OLED_SCL 9
 #define BUTTON_PIN 0
 
-const char* VERSION = "0.4.0";
+const char* VERSION = "0.5.0";
 const uint16_t LONG_PRESS_MS = 700;
 const uint16_t DEBOUNCE_MS = 25;
 const uint16_t OTA_REBOOT_DELAY_MS = 1500;

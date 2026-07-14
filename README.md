@@ -2,7 +2,7 @@
 
 把 ESP32-S3 N16R8 和 0.96 英寸 SSD1306 OLED 变成一个可由手机配置的多应用桌面终端。
 
-当前版本：`v0.4.0`
+当前版本：`v0.5.0`
 
 ## 功能
 
@@ -53,7 +53,7 @@ Wi-Fi 和 MQTT 密码采用“只写”方式：后台可以设置或清除，�
 
 ## MQTT 与 Home Assistant
 
-手机后台配置 broker 主机、端口、用户名、密码和 base topic。v0.4.0 使用普通 MQTT，适合可信家庭局域网，不应把 broker 端口直接暴露到互联网。
+手机后台配置 broker 主机、端口、用户名、密码和 base topic。v0.5.0 使用普通 MQTT，适合可信家庭局域网，不应把 broker 端口直接暴露到互联网。
 
 设备连接后会发布 Home Assistant MQTT Discovery，并提供以下 retained 状态：
 
@@ -133,9 +133,27 @@ arduino-cli upload `
 
 ### 无线烧录
 
-第一次仍然需要用 Type-C 执行上面的 `arduino-cli upload`。刷入 v0.4.0 后，手机或电脑连接 `OLED-Hub-XXXX` 热点，打开 `http://192.168.4.1/`，在“无线烧录”面板选择 Arduino 编译输出的 `.bin` 固件并点击“上传并烧录”。
+第一次仍然需要用 Type-C 执行上面的 `arduino-cli upload`。刷入 v0.5.0 后，手机或电脑连接 `OLED-Hub-XXXX` 热点，打开 `http://192.168.4.1/`，在“无线烧录”面板选择 Arduino 编译输出的 `.bin` 固件并点击“上传并烧录”。
 
 无线烧录入口只接受来自设备热点侧的请求，不在家庭 Wi-Fi 地址上开放。烧录过程中不要断电；网页和 OLED 会同时显示写入状态，完成后设备会自动重启。
+
+### 源码直接烧录助手
+
+ESP32 和手机浏览器不能直接编译 Arduino/C++ 源码；源码编译需要在电脑上完成。v0.5.0 提供本地中文烧录助手，可以编译当前仓库、上传源码 ZIP 编译，或上传现成 `.bin`，再通过设备 OTA 接口无线烧录。
+
+电脑本机使用：
+
+```powershell
+python .\tools\source_ota_server.py
+```
+
+手机控制电脑编译烧录时，让手机和电脑连到同一个 `OLED-Hub-XXXX` 热点或同一局域网，然后在电脑上运行：
+
+```powershell
+python .\tools\source_ota_server.py --host 0.0.0.0
+```
+
+浏览器打开 `http://电脑IP:8765/`。助手默认只支持本项目的 ESP32-S3 N16R8 FQBN；如果没有找到 `arduino-cli`，会下载 Arduino 官方便携版到 `.tool-cache/`，该目录不会提交到 Git。
 
 修改 `web/index.html` 后必须重新生成内嵌页面：
 
